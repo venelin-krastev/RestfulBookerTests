@@ -53,6 +53,8 @@ Automated API test suite for [Restful Booker](https://restful-booker.herokuapp.c
 - **Non-standard status codes** — POST returns 200 (not 201), DELETE returns 201 (not 204) — asserted on actual behaviour
 - **403 Forbidden** — PUT/PATCH/DELETE without auth token
 - **Regex ID extraction** — `bookingid` extracted via Regex to bypass restful-booker's occasional `Infinity` serialisation bug
+- **`Is.AnyOf()`** — NUnit constraint for non-deterministic API responses; `PUT /booking/99999` returns either 404 or 405 depending on server state — `Assert.That(status, Is.AnyOf(404, 405))` passes on either, without loosening the assertion to just "not 200"
+- **`protected` vs `private` in `BaseApiTest`** — `Client` is `protected` so every derived fixture (`UpdateBookingTests_v2`, `DeleteBookingTests_v2`, etc.) can access it directly; `private` would compile but derived classes could not reach `Client`, breaking the entire inheritance hierarchy with a "inaccessible due to its protection level" error
 
 ## Non-Obvious Implementation Details
 
@@ -67,6 +69,12 @@ Prevents direct instantiation of the base class. Every test fixture inherits `Re
 
 **Why a dynamic booking ID is created in `[OneTimeSetUp]`**
 The Restful-Booker API resets its data between CI runs and bookings may be deleted by other users. Hardcoding an ID would cause intermittent 404 failures. A fresh booking is created before the suite runs, its ID stored as a static property, and all tests that need a real booking ID reference it.
+
+**Why Regex instead of JSON deserialisation for `bookingid`**
+Restful-Booker occasionally serialises `bookingid` as `Infinity` — invalid JSON that causes `JObject.Parse()` to throw. Regex extracts the integer value directly from the raw response string, bypassing the parser entirely. The assertion checks for a valid match before using the value, so a future API fix doesn't silently pass a wrong ID.
+
+**Why `Is.AnyOf()` for PUT non-existent ID**
+`PUT /booking/99999` returns 404 on some runs and 405 on others depending on server routing state. Both are acceptable "not found or not allowed" responses — neither is 200. `Is.AnyOf(404, 405)` documents the known ambiguity explicitly rather than suppressing the assertion or accepting any non-200 status.
 
 ## Non-Standard API Behaviour
 
